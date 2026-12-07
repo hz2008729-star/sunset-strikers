@@ -12,6 +12,12 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
+// Sunset Strikers handoff note (this entry's own): the program below ships the
+// 5v5 top-down soccer game in game/ — Ember FC vs Tide FC, two-minute matches,
+// three difficulties, synthesized whistle/kick/crowd audio — and the three
+// screenshots in screenshots/. It never fetches from the network: the dossier
+// is built only from the files beside this program, so the hand-in is the
+// same offline game a browser opens from game/index.html.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
@@ -50,6 +56,10 @@ try {
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
 }
+
+// The hand-in landed: game/ and screenshots/ are copied and dossier.json is
+// written, so a successful run ends with one line saying so on stdout.
+if (process.exitCode !== 1) console.log('Sunset Strikers handed in: game/ + screenshots/ copied, dossier.json written.');
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
 
