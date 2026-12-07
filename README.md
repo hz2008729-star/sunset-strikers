@@ -14,16 +14,24 @@ Open `game/index.html` in desktop Chrome (or run `node serve.ts` and visit
 http://localhost:8080). No network needed, no build step.
 
 - **Move:** WASD / arrow keys
-- **Shoot:** hold SPACE to charge, release to shoot (power bar)
+- **Shoot:** hold SPACE to charge, release to shoot (a dashed aim guide and
+  power ring show where the shot is going while you charge; steer with W/S)
 - **Pass:** X or J — or click a spot on the pitch to pass that way
 - **Sprint:** hold SHIFT (drains stamina)
 - **Pause:** P or Esc
 
-You control the team-mate nearest the ball (gold ring). AI team-mates make
-runs, opponents press, and goalkeepers dive for saves. A match lasts two
-minutes; goals trigger a celebration with confetti and screen shake, then a
-fresh kick-off. Full time shows the result, match stats, and a Play Again
-button. Three difficulties: Amateur, Pro, Legend.
+You control the team-mate who should be on the ball (gold ring) — control
+switches to the carrier, the best interceptor, or the man who can get
+goal-side first, and a switch never kills his run. Passes are led into the
+receiver's stride and snap to his feet; shots bend with side-spin and can
+crash off the woodwork. AI team-mates stretch the pitch and make runs in
+behind, opponents press in layers (close the carrier, cut his best passing
+lane, mark the rest), and goalkeepers judge when to come off their line and
+when to dive. A match lasts two minutes; goals trigger a celebration with
+confetti and screen shake, then a fresh kick-off. Full time shows the
+result, match stats, and a Play Again button. Three difficulties —
+Amateur, Pro, Legend — that differ in reaction time, pressing numbers,
+marking tightness, passing error and keeper reach, not just pace.
 
 ## Tech
 
