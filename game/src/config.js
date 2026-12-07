@@ -19,6 +19,9 @@ export const BALL = {
   radius: 7,
   /** Pixels a pass travels a second at release; a shot goes faster with charge. */
   passSpeed: 560,
+  /** A pass is paced to its distance: short passes stay gentle, long ones are driven. */
+  passMinSpeed: 470,
+  passMaxSpeed: 730,
   shotMinSpeed: 430,
   shotMaxSpeed: 980,
   /** Free-ball slowdown, per second (exponential). */
@@ -42,6 +45,11 @@ export const PLAYER = {
   tackleTime: 0.5,
   /** How long holding Space takes to reach a full-power shot. */
   chargeTime: 0.9,
+  /** While charging a shot the carrier slows to this fraction of normal pace. */
+  chargeSlowdown: 0.72,
+  /** Acceleration of the player-controlled runner (px/s^2): turns are quick but not instant. */
+  accel: 2100,
+  dribbleAccel: 1500,
   /** Distance from goal inside which the AI starts thinking about shooting. */
   shootRange: 330,
 };
@@ -50,9 +58,12 @@ export const HOME = { name: 'Ember FC', short: 'EMBER', shirt: '#ff7a1a', trim: 
 export const AWAY = { name: 'Tide FC', short: 'TIDE', shirt: '#1f8fff', trim: '#dff1ff', shorts: '#0b2f5e' };
 
 export const DIFFICULTY = {
-  amateur: { label: 'Amateur', oppSpeed: 0.82, press: 0.55, keeper: 0.55, shoot: 0.55 },
-  pro: { label: 'Pro', oppSpeed: 1.0, press: 1.0, keeper: 1.0, shoot: 1.0 },
-  legend: { label: 'Legend', oppSpeed: 1.16, press: 1.35, keeper: 1.3, shoot: 1.25 },
+  // Beyond raw pace: `reaction` is how stale the opponents' picture of the ball is (seconds of
+  // tracking lag), `err` scales their pass inaccuracy, `pressers` how many opponents close the
+  // carrier down at once, and `marking` how tightly the rest cut passing lanes and track men.
+  amateur: { label: 'Amateur', oppSpeed: 0.86, press: 0.55, keeper: 0.55, shoot: 0.55, pressers: 1, reaction: 0.26, err: 1.5, marking: 0.3 },
+  pro: { label: 'Pro', oppSpeed: 1.02, press: 1.0, keeper: 1.0, shoot: 1.0, pressers: 1, reaction: 0.13, err: 1.0, marking: 0.6 },
+  legend: { label: 'Legend', oppSpeed: 1.1, press: 1.25, keeper: 1.22, shoot: 1.15, pressers: 2, reaction: 0.09, err: 0.7, marking: 0.9 },
 };
 export const DIFFICULTY_ORDER = ['amateur', 'pro', 'legend'];
 

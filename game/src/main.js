@@ -7,7 +7,7 @@
 // the match with the autopilot driving your player (with ?ff=N to fast-forward it), for testing.
 import { BEST_KEY, PITCH, PITCH_CENTRE, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_FULLTIME, EVENT_GOAL, EVENT_KICKOFF, EVENT_PASS, EVENT_SAVE, EVENT_SHOT } from './world.js';
+import { createWorld, EVENT_FULLTIME, EVENT_GOAL, EVENT_KICKOFF, EVENT_PASS, EVENT_POST, EVENT_SAVE, EVENT_SHOT } from './world.js';
 import { createAutopilot } from './ai.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
@@ -109,6 +109,7 @@ function runGame() {
   function handleEvents(events) {
     if (events & EVENT_SHOT) audio.kick(0.7);
     if (events & EVENT_PASS) audio.pass();
+    if (events & EVENT_POST) audio.post();
     if (events & EVENT_SAVE) audio.kick(0.3);
     if (events & EVENT_GOAL) {
       audio.cheer();
@@ -129,6 +130,9 @@ function runGame() {
     const controlled = state.players[state.controlledIndex];
     const hasBall = state.ball.owner === state.controlledIndex;
     if (move.x !== 0 || move.y !== 0) clickMoveTarget = null;
+    // While a shot charges, publish the aim the release will use, so the renderer can
+    // draw the shooter's guide line live instead of leaving the player guessing.
+    state.aimOffsetY = hasBall && input.shootHeld() ? move.y * 130 : 0;
 
     const control = {
       moveX: move.x, moveY: move.y,

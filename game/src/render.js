@@ -33,7 +33,7 @@ function clamp(value, min, max) {
 const CROWD_COLORS = ['#e8dcc8', '#d8b48a', '#9ec7e8', '#e89aa0', '#b8d8a8', '#f2e6b8', '#c9a8e8'];
 
 export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
+  let context = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
   const fonts = new Map();
   let lastScore = [0, 0];
@@ -62,6 +62,57 @@ export function createRenderer(canvas) {
       }
       crowd.push({ x, y, r: 2 + random() * 2.4, color: CROWD_COLORS[Math.floor(random() * CROWD_COLORS.length)] });
     }
+  }
+
+  // The stands and pitch never change during a match, so where an offscreen canvas can
+  // be created they are painted once into it — with grass grain, worn patches and a
+  // sunset vignette baked in — and each frame just blits that image. Richer grass, and
+  // cheaper frames. (A host without document.createElement gets the same picture drawn
+  // directly each frame instead.)
+  let bakedPitch = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    bakedPitch = document.createElement('canvas');
+    bakedPitch.width = FIELD.width;
+    bakedPitch.height = FIELD.height;
+    const realContext = context;
+    context = bakedPitch.getContext('2d');
+    drawStands();
+    drawPitch();
+    bakeGrassTexture(context);
+    context = realContext;
+  }
+
+  /** Grass grain and wear, painted once over the stripes: thousands of tiny flecks, worn
+   *  earth at the centre spot, the boxes and the penalty spots, and a warm vignette. */
+  function bakeGrassTexture(ctx) {
+    const random = mulberry32(987654321);
+    for (let index = 0; index < 2400; index += 1) {
+      const x = PITCH.x + random() * PITCH.width;
+      const y = PITCH.y + random() * PITCH.height;
+      ctx.fillStyle = random() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,240,0.045)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+    const worn = [
+      [PITCH_CENTRE.x, PITCH_CENTRE.y, 95],
+      [PITCH.x + 95, PITCH_CENTRE.y, 72],
+      [PITCH.x + PITCH.width - 95, PITCH_CENTRE.y, 72],
+      [PITCH.x + 108, PITCH_CENTRE.y, 26],
+      [PITCH.x + PITCH.width - 108, PITCH_CENTRE.y, 26],
+    ];
+    for (const [x, y, r] of worn) {
+      const gradient = ctx.createRadialGradient(x, y, 4, x, y, r);
+      gradient.addColorStop(0, 'rgba(146,124,70,0.20)');
+      gradient.addColorStop(1, 'rgba(146,124,70,0)');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const vignette = ctx.createRadialGradient(PITCH_CENTRE.x, PITCH_CENTRE.y, 260, PITCH_CENTRE.x, PITCH_CENTRE.y, 800);
+    vignette.addColorStop(0, 'rgba(255,170,80,0.06)');
+    vignette.addColorStop(1, 'rgba(0,0,0,0.16)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(PITCH.x, PITCH.y, PITCH.width, PITCH.height);
   }
 
   function resize() {
@@ -157,11 +208,13 @@ export function createRenderer(canvas) {
       context.beginPath();
       context.arc(spotX, PITCH_CENTRE.y, 62, left ? -Math.PI / 3 : Math.PI * 2 / 3, left ? Math.PI / 3 : Math.PI * 4 / 3);
       context.stroke();
-      // Corner arcs.
+      // Corner arcs: quarter circles opening into the pitch, not full rings.
       for (const cy of [PITCH.y, PITCH.y + PITCH.height]) {
         const cx = left ? PITCH.x : PITCH.x + PITCH.width;
+        const top = cy === PITCH.y;
+        const start = left ? (top ? 0 : -Math.PI / 2) : (top ? Math.PI / 2 : Math.PI);
         context.beginPath();
-        context.arc(cx, cy, 14, 0, Math.PI * 2);
+        context.arc(cx, cy, 14, start, start + Math.PI / 2);
         context.stroke();
       }
     }
@@ -206,10 +259,11 @@ export function createRenderer(canvas) {
       context.arc(point.x, point.y - lift * (index / ball.trail.length), BALL.radius * 0.7, 0, Math.PI * 2);
       context.fill();
     }
-    // Shadow stays on the grass; the ball rises above it when shot.
-    context.fillStyle = 'rgba(0,0,0,0.35)';
+    // Shadow stays on the grass and shrinks and fades as the ball rises above it.
+    const shadowScale = 1 - ball.z * 0.28;
+    context.fillStyle = `rgba(0,0,0,${(0.35 - ball.z * 0.13).toFixed(3)})`;
     context.beginPath();
-    context.ellipse(ball.x, ball.y + 6, BALL.radius * 0.9, BALL.radius * 0.45, 0, 0, Math.PI * 2);
+    context.ellipse(ball.x, ball.y + 6, BALL.radius * 0.9 * shadowScale, BALL.radius * 0.45 * shadowScale, 0, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = PALETTE.ball;
     context.beginPath();
@@ -218,52 +272,73 @@ export function createRenderer(canvas) {
     context.strokeStyle = 'rgba(0,0,0,0.35)';
     context.lineWidth = 1;
     context.stroke();
+    // The markings roll with the ball: a centre patch and two satellites carried around
+    // by the ball's own accumulated roll angle, so a bending shot visibly spins.
+    const cos = Math.cos(ball.angle);
+    const sin = Math.sin(ball.angle);
     context.fillStyle = PALETTE.ballMark;
     context.beginPath();
     context.arc(ball.x, ball.y - lift, 2.4, 0, Math.PI * 2);
     context.fill();
     context.beginPath();
-    context.arc(ball.x - 3.4, ball.y - lift - 2.4, 1.5, 0, Math.PI * 2);
-    context.arc(ball.x + 3.4, ball.y - lift + 2.2, 1.5, 0, Math.PI * 2);
+    context.arc(ball.x + (cos * 4.2 - sin * 1.8), ball.y - lift + (sin * 4.2 + cos * 1.8), 1.5, 0, Math.PI * 2);
+    context.arc(ball.x - (cos * 4.2 - sin * 1.8), ball.y - lift - (sin * 4.2 + cos * 1.8), 1.5, 0, Math.PI * 2);
+    context.fill();
+    // A small top-left highlight so the ball reads as a sphere, not a disc.
+    context.fillStyle = 'rgba(255,255,255,0.5)';
+    context.beginPath();
+    context.arc(ball.x - 2.4, ball.y - lift - 2.6, 1.6, 0, Math.PI * 2);
     context.fill();
   }
 
   function drawPlayer(player, state) {
-    const moving = Math.hypot(player.vx, player.vy) > 20;
+    const speedNow = Math.hypot(player.vx, player.vy);
+    const moving = speedNow > 20;
     const team = player.team === 0 ? HOME : AWAY;
+    // The body bobs on its stride and leans a little into the run; the shadow stays planted.
+    const bob = moving ? Math.abs(Math.sin(player.runPhase)) * 2.2 : 0;
+    const by = player.y - bob * 0.5;
+    const lean = Math.min(2.2, speedNow * 0.008);
+    const bx = player.x + player.faceX * lean;
     // Shadow.
     context.fillStyle = 'rgba(0,0,0,0.35)';
     context.beginPath();
-    context.ellipse(player.x + 2, player.y + 7, PLAYER.radius * 0.95, PLAYER.radius * 0.5, 0, 0, Math.PI * 2);
+    context.ellipse(player.x + 2, player.y + 7, PLAYER.radius * 0.95 * (1 - bob * 0.02), PLAYER.radius * 0.5, 0, 0, Math.PI * 2);
     context.fill();
-    // Running legs: two dots swinging across the facing direction.
+    // Running legs: two feet swinging across the facing direction, wider at pace.
     if (moving) {
-      const swing = Math.sin(player.runPhase) * 6;
+      const swing = Math.sin(player.runPhase) * (5 + Math.min(3.5, speedNow * 0.012));
       const px = -player.faceY;
       const py = player.faceX;
       context.fillStyle = team.shorts;
       context.beginPath();
-      context.arc(player.x + px * swing - player.faceX * 4, player.y + py * swing - player.faceY * 4, 4, 0, Math.PI * 2);
-      context.arc(player.x - px * swing - player.faceX * 4, player.y - py * swing - player.faceY * 4, 4, 0, Math.PI * 2);
+      context.arc(player.x + px * swing - player.faceX * 4, player.y + py * swing - player.faceY * 4, 4.2, 0, Math.PI * 2);
+      context.arc(player.x - px * swing - player.faceX * 4, player.y - py * swing - player.faceY * 4, 4.2, 0, Math.PI * 2);
       context.fill();
     }
     // Body.
     context.fillStyle = team.shirt;
     context.beginPath();
-    context.arc(player.x, player.y, PLAYER.radius, 0, Math.PI * 2);
+    context.arc(bx, by, PLAYER.radius, 0, Math.PI * 2);
     context.fill();
     context.strokeStyle = team.trim;
     context.lineWidth = 2;
     context.stroke();
+    // Sleeves in the trim colour, either side of the facing direction.
+    context.fillStyle = team.trim;
+    context.beginPath();
+    context.arc(bx - player.faceY * 11.5, by + player.faceX * 11.5, 3, 0, Math.PI * 2);
+    context.arc(bx + player.faceY * 11.5, by - player.faceX * 11.5, 3, 0, Math.PI * 2);
+    context.fill();
     // Facing tick.
     context.strokeStyle = 'rgba(255,255,255,0.85)';
     context.lineWidth = 2;
     context.beginPath();
-    context.moveTo(player.x + player.faceX * 6, player.y + player.faceY * 6);
-    context.lineTo(player.x + player.faceX * (PLAYER.radius + 3), player.y + player.faceY * (PLAYER.radius + 3));
+    context.moveTo(bx + player.faceX * 6, by + player.faceY * 6);
+    context.lineTo(bx + player.faceX * (PLAYER.radius + 3), by + player.faceY * (PLAYER.radius + 3));
     context.stroke();
     // Shirt number.
-    text(String(player.num), player.x, player.y + 4, 12, '#ffffff', 'center', '700');
+    text(String(player.num), bx, by + 4, 12, '#ffffff', 'center', '700');
     // Goalkeeper wears gloves: a white ring.
     if (player.role === 'GK') {
       context.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -305,6 +380,53 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** In-play guides: a dashed ring under your pass's target while the ball travels, and —
+   *  while a shot charges — a dashed aim line toward the goal with a power ring swelling
+   *  around the ball, so the shot you release is the shot you meant. */
+  function drawGuides(state, screen) {
+    if (screen !== SCREEN_PLAY) return;
+    const ball = state.ball;
+    if (ball.owner < 0 && ball.passTarget >= 0) {
+      const receiver = state.players[ball.passTarget];
+      if (receiver.team === 0) {
+        context.strokeStyle = 'rgba(255,201,60,0.75)';
+        context.lineWidth = 2;
+        context.setLineDash([5, 5]);
+        context.beginPath();
+        context.arc(receiver.x, receiver.y, PLAYER.radius + 7, 0, Math.PI * 2);
+        context.stroke();
+        context.setLineDash([]);
+      }
+    }
+    const owner = ball.owner >= 0 ? state.players[ball.owner] : null;
+    if (state.charge > 0.02 && owner && ball.owner === state.controlledIndex && owner.team === 0) {
+      const goalX = PITCH.x + PITCH.width;
+      const targetY = PITCH_CENTRE.y + (state.aimOffsetY || 0);
+      const dx = goalX - ball.x;
+      const dy = targetY - ball.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const reach = Math.min(130 + state.charge * 300, length);
+      const endX = ball.x + (dx / length) * reach;
+      const endY = ball.y + (dy / length) * reach;
+      context.strokeStyle = 'rgba(255,201,60,0.85)';
+      context.lineWidth = 3;
+      context.setLineDash([10, 8]);
+      context.beginPath();
+      context.moveTo(ball.x, ball.y);
+      context.lineTo(endX, endY);
+      context.stroke();
+      context.setLineDash([]);
+      context.strokeStyle = state.charge > 0.66 ? 'rgba(255,90,78,0.95)' : 'rgba(255,201,60,0.9)';
+      context.lineWidth = 2.5;
+      context.beginPath();
+      context.arc(endX, endY, 8 + state.charge * 5, 0, Math.PI * 2);
+      context.stroke();
+      context.beginPath();
+      context.arc(ball.x, ball.y, BALL.radius + 5 + state.charge * 6, 0, Math.PI * 2);
+      context.stroke();
+    }
+  }
+
   function drawConfetti(state) {
     for (const piece of state.confetti) {
       context.save();
@@ -326,33 +448,63 @@ export function createRenderer(canvas) {
   }
 
   function drawHud(state, screen, ui) {
+    // A floating broadcast scoreboard: a rounded pill centred on the top edge, team
+    // colours at each end, both scores popping when they change, the clock in the middle
+    // and a thin possession bar tucked underneath it.
+    const pillX = 330;
+    const pillW = 620;
+    const pillY = 5;
+    const pillH = 52;
     context.fillStyle = PALETTE.hud;
-    context.fillRect(0, 0, FIELD.width, 54);
-    context.fillStyle = 'rgba(255,255,255,0.08)';
-    context.fillRect(0, 54, FIELD.width, 2);
+    roundRect(pillX, pillY, pillW, pillH, 13);
+    context.fill();
+    context.strokeStyle = 'rgba(255,201,60,0.4)';
+    context.lineWidth = 1.5;
+    roundRect(pillX, pillY, pillW, pillH, 13);
+    context.stroke();
     // Home side.
     context.fillStyle = HOME.shirt;
     context.beginPath();
-    context.arc(34, 27, 11, 0, Math.PI * 2);
+    context.arc(pillX + 30, pillY + 26, 10, 0, Math.PI * 2);
     context.fill();
-    text(HOME.short, 52, 35, 24, PALETTE.hudText, 'left', '800');
+    text(HOME.short, pillX + 48, pillY + 34, 21, PALETTE.hudText, 'left', '800');
     const pop = 1 + scorePop * 0.35;
     context.save();
-    context.translate(196, 30);
+    context.translate(pillX + 192, pillY + 28);
     context.scale(pop, pop);
-    text(String(state.score[0]), 0, 8, 34, PALETTE.hudText, 'center', '800');
+    text(String(state.score[0]), 0, 10, 32, PALETTE.hudText, 'center', '800');
     context.restore();
-    // Away side.
-    text(String(state.score[1]), FIELD.width - 196, 38, 34, PALETTE.hudText, 'center', '800');
-    text(AWAY.short, FIELD.width - 52, 35, 24, PALETTE.hudText, 'right', '800');
+    // Away side, with the same pop on its score.
+    context.save();
+    context.translate(pillX + pillW - 192, pillY + 28);
+    context.scale(pop, pop);
+    text(String(state.score[1]), 0, 10, 32, PALETTE.hudText, 'center', '800');
+    context.restore();
+    text(AWAY.short, pillX + pillW - 48, pillY + 34, 21, PALETTE.hudText, 'right', '800');
     context.fillStyle = AWAY.shirt;
     context.beginPath();
-    context.arc(FIELD.width - 34, 27, 11, 0, Math.PI * 2);
+    context.arc(pillX + pillW - 30, pillY + 26, 10, 0, Math.PI * 2);
     context.fill();
     // Clock and phase in the middle.
     const phaseLabel = state.phase === 'over' ? 'FULL TIME' : state.phase === 'goal' ? 'GOAL!' : DIFFICULTY[state.difficultyKey].label.toUpperCase();
-    text(clockText(state.clock), FIELD.width / 2, 33, 30, PALETTE.hudText, 'center', '800');
-    text(phaseLabel, FIELD.width / 2, 49, 11, PALETTE.hudMuted, 'center', '700');
+    text(clockText(state.clock), FIELD.width / 2, pillY + 29, 25, PALETTE.hudText, 'center', '800');
+    text(phaseLabel, FIELD.width / 2, pillY + 46, 10, PALETTE.hudMuted, 'center', '700');
+    // Possession split under the pill.
+    const possessionTotal = state.stats.possession[0] + state.stats.possession[1];
+    if (possessionTotal > 1) {
+      const barX = FIELD.width / 2 - 150;
+      const barW = 300;
+      const homeShare = state.stats.possession[0] / possessionTotal;
+      context.fillStyle = 'rgba(255,255,255,0.16)';
+      roundRect(barX, pillY + pillH + 5, barW, 5, 2.5);
+      context.fill();
+      context.fillStyle = HOME.shirt;
+      roundRect(barX, pillY + pillH + 5, barW * homeShare, 5, 2.5);
+      context.fill();
+      context.fillStyle = AWAY.shirt;
+      roundRect(barX + barW * homeShare, pillY + pillH + 5, barW * (1 - homeShare), 5, 2.5);
+      context.fill();
+    }
     // Pause button, bottom right (only while a match is running or paused).
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) {
       const pause = PAUSE_BUTTON;
@@ -366,8 +518,9 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_PLAY) {
       text('WASD move · SPACE shoot (hold to charge) · X pass · SHIFT sprint · P pause', 16, FIELD.height - 12, 13, 'rgba(244,247,242,0.75)', 'left');
     }
-    // Floating commentary under the bar (not over the full-time panel).
-    if (state.commentary.ttl > 0 && screen !== SCREEN_OVER) {
+    // Floating commentary under the bar (not over the full-time panel, and not on the
+    // title screen, where the idling world's kick-off line would sit on the masthead).
+    if (state.commentary.ttl > 0 && screen !== SCREEN_OVER && screen !== SCREEN_TITLE) {
       context.globalAlpha = clamp(state.commentary.ttl, 0, 1);
       textWithShadow(state.commentary.text, FIELD.width / 2, 92, 24, state.commentary.color, 'center', '800');
       context.globalAlpha = 1;
@@ -456,6 +609,11 @@ export function createRenderer(canvas) {
   function drawGoalBanner(state) {
     if (state.goalBanner <= 0 || state.goalTeam < 0) return;
     const team = state.goalTeam === 0 ? HOME : AWAY;
+    // A wash of the scoring team's colour over the whole scene while the banner is up.
+    context.globalAlpha = 0.1 * clamp(state.goalBanner, 0, 1);
+    context.fillStyle = team.shirt;
+    context.fillRect(0, 0, FIELD.width, FIELD.height);
+    context.globalAlpha = 1;
     const pop = 1 + Math.max(0, state.goalBanner - 2.2) * 0.4;
     context.save();
     context.translate(FIELD.width / 2, 210);
@@ -519,12 +677,17 @@ export function createRenderer(canvas) {
     const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
     const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
     context.setTransform(view.scale, 0, 0, view.scale, view.x + shakeX * view.scale, view.y + shakeY * view.scale);
-    drawStands();
-    drawPitch();
+    if (bakedPitch) context.drawImage(bakedPitch, 0, 0);
+    else {
+      drawStands();
+      drawPitch();
+      bakeGrassTexture(context);
+    }
     // The player you control is drawn last, on top of any marker standing on them.
     for (const player of state.players) if (!player.controlled) drawPlayer(player, state);
     for (const player of state.players) if (player.controlled) drawPlayer(player, state);
     drawBall(state);
+    drawGuides(state, screen);
     drawConfetti(state);
     // HUD and overlays are drawn without the shake, so text stays readable.
     context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);

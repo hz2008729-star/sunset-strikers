@@ -81,19 +81,33 @@ export function createAudio() {
     pass() {
       tone(520, 340, 0.08, 'triangle', 0.25);
     },
-    /** One peep (kick-off) or three (full time). */
+    /** One peep (kick-off) or three (full time — the last blast held long). */
     whistle(blasts) {
       const count = blasts ?? 1;
       for (let index = 0; index < count; index += 1) {
-        tone(2350, 2250, 0.32, 'square', 0.16, index * 0.42);
-        tone(2480, 2380, 0.32, 'square', 0.1, index * 0.42);
+        const last = count >= 3 && index === count - 1;
+        const duration = last ? 0.8 : 0.32;
+        tone(2350, 2250, duration, 'square', 0.16, index * 0.42);
+        tone(2480, 2380, duration, 'square', 0.1, index * 0.42);
+        // A referee's pea rattles inside the whistle: a fast trembling partial.
+        tone(2900, 2700, duration, 'triangle', 0.05, index * 0.42);
       }
     },
-    /** A crowd swell: filtered noise rising and falling. */
+    /** A crowd swell in layers: the roar, a lower body of noise behind it, and a
+     *  three-note rising chant on top, so a goal sounds bigger than a near miss. */
     cheer() {
       noise(1.5, 1100, 0.5);
       noise(1.1, 700, 0.3, 0.15);
-      tone(660, 880, 0.5, 'sine', 0.08, 0.05);
+      noise(1.9, 480, 0.22, 0.1);
+      tone(523, 523, 0.22, 'sine', 0.07, 0.05);
+      tone(659, 659, 0.22, 'sine', 0.07, 0.24);
+      tone(784, 880, 0.4, 'sine', 0.08, 0.43);
+    },
+    /** The clang of the woodwork: two bright metallic partials and a tick of noise. */
+    post() {
+      tone(1750, 1380, 0.2, 'square', 0.11);
+      tone(2630, 2100, 0.13, 'sine', 0.07);
+      noise(0.05, 3200, 0.1);
     },
     /** A soft click for buttons. */
     click() {
