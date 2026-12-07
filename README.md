@@ -26,12 +26,35 @@ goal-side first, and a switch never kills his run. Passes are led into the
 receiver's stride and snap to his feet; shots bend with side-spin and can
 crash off the woodwork. AI team-mates stretch the pitch and make runs in
 behind, opponents press in layers (close the carrier, cut his best passing
-lane, mark the rest), and goalkeepers judge when to come off their line and
-when to dive. A match lasts two minutes; goals trigger a celebration with
-confetti and screen shake, then a fresh kick-off. Full time shows the
-result, match stats, and a Play Again button. Three difficulties —
-Amateur, Pro, Legend — that differ in reaction time, pressing numbers,
-marking tightness, passing error and keeper reach, not just pace.
+lane, mark the rest), and goalkeepers judge when to come off their line,
+claim loose balls in the box and dive. A match lasts two minutes; goals
+trigger a celebration with confetti, a camera flash, a slight zoom and
+screen shake, then a fresh kick-off. Full time shows the result, match
+stats, and a Play Again button. Three difficulties — Amateur, Pro,
+Legend — that differ in reaction time, pressing numbers, marking
+tightness, passing error and keeper reach, not just pace.
+
+## Before kick-off: clubs, cup and skies
+
+The title screen is a full match setup, not just a difficulty picker:
+
+- **Four original clubs** — Ember FC (orange, sash), Tide FC (blue,
+  hoops), Comet FC (purple, stripes) and Grove FC (white, stripes) — each
+  with its own kit pattern and a keeper in a distinct shirt. Pick your
+  club and cycle your rival.
+- **Sunset Cup mode** — a three-round knockout run (quarter-final,
+  semi-final, final) against the other clubs in turn: win to advance,
+  draw to replay the tie, lose and the run ends. The full-time panel
+  tells the story of the run, up to lifting the cup.
+- **Three skies** — Golden Hour, Floodlit Night (dark wash, warm pools
+  of floodlight) and Rainy Night (the same, with rain streaking through
+  the light and a wet sheen on the grass). Render-only: the rules, and
+  the determinism, never change.
+
+The ground itself grew up too: a dusky crowd of 1,250 in terraced
+stands, perimeter boards with original slogans on all four sides,
+corner floodlight pylons, and flags in the two clubs' colours waving
+over the main stand.
 
 ## Tech
 
@@ -45,9 +68,9 @@ marking tightness, passing error and keeper reach, not just pace.
 
 ## Screenshots
 
-- `screenshots/1-start.jpg` — title screen, pick a difficulty, kick off
-- `screenshots/2-play.jpg` — mid-match, Ember FC 1 — 1 Tide FC
-- `screenshots/3-end.jpg` — full time, Ember win the cup 5 — 2
+- `screenshots/1-start.jpg` — title screen: pick your club, rival, mode, sky and difficulty
+- `screenshots/2-play.jpg` — mid-match under the boards, Ember FC 1 — 0 Tide FC
+- `screenshots/3-end.jpg` — full time, Ember FC 4 — 0 Tide FC with the match stats
 
 ## License
 
