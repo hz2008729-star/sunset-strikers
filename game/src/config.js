@@ -54,8 +54,24 @@ export const PLAYER = {
   shootRange: 330,
 };
 
-export const HOME = { name: 'Ember FC', short: 'EMBER', shirt: '#ff7a1a', trim: '#fff3e0', shorts: '#7a2d00' };
-export const AWAY = { name: 'Tide FC', short: 'TIDE', shirt: '#1f8fff', trim: '#dff1ff', shorts: '#0b2f5e' };
+/** The four original clubs. `pattern` is how the trim colour is worn over the shirt:
+ *  a diagonal sash, horizontal hoops, vertical stripes, or plain. `gk` is the keeper's
+ *  distinct shirt, so a diving keeper never blends into his own back line. */
+export const TEAMS = [
+  { name: 'Ember FC', short: 'EMBER', shirt: '#ff7a1a', trim: '#fff3e0', shorts: '#7a2d00', pattern: 'sash', gk: '#f2e33c' },
+  { name: 'Tide FC', short: 'TIDE', shirt: '#1f8fff', trim: '#dff1ff', shorts: '#0b2f5e', pattern: 'hoops', gk: '#ff6ec7' },
+  { name: 'Comet FC', short: 'COMET', shirt: '#7b2ff7', trim: '#ffe95c', shorts: '#2a0a4a', pattern: 'stripes', gk: '#3ce88a' },
+  { name: 'Grove FC', short: 'GROVE', shirt: '#f5f2ea', trim: '#0e7a4f', shorts: '#0e7a4f', pattern: 'stripes', gk: '#ff8a3c' },
+];
+export const HOME = TEAMS[0];
+export const AWAY = TEAMS[1];
+
+/** Title-screen settings the player can cycle: a one-off match or the three-round cup,
+ *  and the sky the match is played under (render-only, the rules never change). */
+export const MODES = ['match', 'cup'];
+export const VENUES = ['sunset', 'night', 'rain'];
+export const VENUE_LABEL = { sunset: 'GOLDEN HOUR', night: 'FLOODLIT NIGHT', rain: 'RAINY NIGHT' };
+export const CUP_ROUNDS = ['QUARTER-FINAL', 'SEMI-FINAL', 'THE FINAL'];
 
 export const DIFFICULTY = {
   // Beyond raw pace: `reaction` is how stale the opponents' picture of the ball is (seconds of

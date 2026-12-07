@@ -3,8 +3,8 @@
 // fixed step and returns what happened as bit flags, so the caller can react (sounds, commentary)
 // without the world knowing about screens or sound. Nothing here allocates after createWorld.
 import {
-  AWAY, BALL, DIFFICULTY, GOAL_DEPTH, GOAL_MOUTH, HOME, MATCH_LENGTH, PITCH, PITCH_CENTRE,
-  PLAYER, STEP,
+  BALL, DIFFICULTY, GOAL_DEPTH, GOAL_MOUTH, MATCH_LENGTH, PITCH, PITCH_CENTRE,
+  PLAYER, STEP, TEAMS,
 } from './config.js';
 
 export const EVENT_GOAL = 1;
@@ -81,7 +81,29 @@ export function createWorld(random, difficultyKey) {
     lagX: PITCH_CENTRE.x,
     lagY: PITCH_CENTRE.y,
     aimOffsetY: 0,
+    // Presentation choices from the title screen: which clubs are playing (indices into
+    // TEAMS), a one-off match or the cup, and the sky. The cup bookkeeping itself lives
+    // with the caller; the world only carries it so the renderer can show it.
+    teams: [0, 1],
+    mode: 'match',
+    venue: 'sunset',
+    cupInfo: null,
+    lateNote: false,
   };
+
+  function teamShort(team) {
+    return TEAMS[state.teams[team]].short;
+  }
+
+  function teamName(team) {
+    return TEAMS[state.teams[team]].name;
+  }
+
+  /** Pick the two clubs. The away club is never the home club. */
+  function setTeams(homeIndex, awayIndex) {
+    if (TEAMS[homeIndex]) state.teams[0] = homeIndex;
+    if (TEAMS[awayIndex] && awayIndex !== state.teams[0]) state.teams[1] = awayIndex;
+  }
 
   function setCommentary(text, color, ttl) {
     state.commentary.text = text;
@@ -140,10 +162,11 @@ export function createWorld(random, difficultyKey) {
     state.charge = 0;
     state.elapsed = 0;
     state.commentary = { text: '', color: '#ffffff', ttl: 0 };
+    state.lateNote = false;
     placePlayers(TEAM_HOME);
     state.controlledIndex = 3;
     players[3].controlled = true;
-    setCommentary('Kick-off! Ember FC start us off.', '#ffc93c', 3);
+    setCommentary(`Kick-off! ${teamName(TEAM_HOME)} start us off.`, '#ffc93c', 3);
   }
 
   function setDifficulty(key) {
@@ -282,8 +305,17 @@ export function createWorld(random, difficultyKey) {
     state.charge = 0;
     ball.owner = -1;
     ball.passTarget = -1;
-    const name = scoringTeam === TEAM_HOME ? HOME.short : AWAY.short;
-    setCommentary(`GOAL! ${name} find the net!`, '#ffc93c', 2.6);
+    const name = teamShort(scoringTeam);
+    // The same goal is a bigger story late on: an equaliser, or a winner with the clock
+    // almost gone, gets the commentary it deserves.
+    const other = scoringTeam === TEAM_HOME ? TEAM_AWAY : TEAM_HOME;
+    if (state.score[scoringTeam] === state.score[other]) {
+      setCommentary(`LEVEL! ${name} find the equaliser!`, '#ffc93c', 2.6);
+    } else if (state.clock < 30 && state.score[scoringTeam] === state.score[other] + 1) {
+      setCommentary(`LATE DRAMA! ${name} strike at the death!`, '#ff5a4e', 2.6);
+    } else {
+      setCommentary(`GOAL! ${name} find the net!`, '#ffc93c', 2.6);
+    }
     // Confetti bursts from above the goal that was just scored in — two waves, the second
     // wider and slower, so the celebration hangs in the air a little longer.
     const gx = goalLineX(scoringTeam);
@@ -309,7 +341,7 @@ export function createWorld(random, difficultyKey) {
     state.phaseTime = 0;
     state.charge = 0;
     state.outTeam = ball.lastTouch === TEAM_HOME ? TEAM_AWAY : TEAM_HOME;
-    const name = state.outTeam === TEAM_HOME ? HOME.short : AWAY.short;
+    const name = teamShort(state.outTeam);
     setCommentary(`Out of play — ${name} ball.`, '#a9c2b2', 1.6);
   }
 
@@ -444,6 +476,15 @@ export function createWorld(random, difficultyKey) {
       if (pressed && random() < 6 * dt) {
         const mate = chooseReceiver(index, goalX, PITCH_CENTRE.y + (random() - 0.5) * 200);
         if (mate >= 0) return { action: 'pass', tx: players[mate].x, ty: players[mate].y };
+      }
+      // Unpressed and out of range, a carrier still moves the ball on when a team-mate is
+      // clearly ahead of him in space — pass-and-move instead of one man dribbling the
+      // whole pitch, which keeps attacks varied and the passing numbers honest.
+      if (!pressed && distGoal > range && random() < 1.5 * dt) {
+        const mate = chooseReceiver(index, goalX, PITCH_CENTRE.y);
+        if (mate >= 0 && (players[mate].x - ball.x) * attackDirection(player) > 70) {
+          return { action: 'pass', tx: players[mate].x, ty: players[mate].y };
+        }
       }
       // Dribble toward goal, jinking side to side; a burst of pace shakes a tight marker.
       const weave = Math.sin(state.elapsed * 2.1 + index * 1.7) * 110;
@@ -586,6 +627,26 @@ export function createWorld(random, difficultyKey) {
       }
     }
     player.diving = false;
+    // A loose ball trickling into the box with nobody closer is the keeper's to claim:
+    // he comes off his line and smothers it instead of watching it roll past the post.
+    if (ball.owner < 0 && ball.passTarget < 0) {
+      const ballSpeed = Math.hypot(ball.vx, ball.vy);
+      const inBox = Math.abs(ball.x - gx) < 185 && Math.abs(ball.y - PITCH_CENTRE.y) < 185;
+      if (inBox && ballSpeed < 300) {
+        let keeperNearest = true;
+        for (const other of players) {
+          if (other === player) continue;
+          if (distance(other.x, other.y, ball.x, ball.y) < ballDistance - 12) {
+            keeperNearest = false;
+            break;
+          }
+        }
+        if (keeperNearest) {
+          moveToward(player, ball.x, ball.y, PLAYER.goalkeeperSpeed * 1.25, dt);
+          return;
+        }
+      }
+    }
     // Guard the line, tracking the ball only a little: a keeper glued to the ball's line
     // would cover every corner.
     const guardY = clamp(PITCH_CENTRE.y + (ball.y - PITCH_CENTRE.y) * track, PITCH_CENTRE.y - GOAL_MOUTH / 2 - 40, PITCH_CENTRE.y + GOAL_MOUTH / 2 + 40);
@@ -683,6 +744,12 @@ export function createWorld(random, difficultyKey) {
       state.phaseTime = 0;
       setCommentary('Full time!', '#ffc93c', 4);
       return EVENT_FULLTIME;
+    }
+    // One beat of tension as the clock runs down on a game that is still alive.
+    if (!state.lateNote && state.clock < 30 && state.clock > 0) {
+      state.lateNote = true;
+      if (state.score[0] === state.score[1]) setCommentary('Thirty seconds left — one goal wins it!', '#ff5a4e', 2.6);
+      else if (Math.abs(state.score[0] - state.score[1]) === 1) setCommentary('Thirty seconds left — the lead is one goal!', '#ffc93c', 2.6);
     }
 
     // Auto-switch control to the home player who should be on the ball (see pickControlled).
@@ -961,7 +1028,7 @@ export function createWorld(random, difficultyKey) {
 
   reset();
   return {
-    state, reset, step, setDifficulty, chooseReceiver,
+    state, reset, step, setDifficulty, setTeams, chooseReceiver,
     goalLineX, attackDirection, nearestPlayerToBall, random,
   };
 }

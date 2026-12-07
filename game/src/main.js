@@ -5,7 +5,7 @@
 // ?seed=N fixes the match. ?shot=start|play|end (with &seed=N) stages that scene instead of
 // running the loop, paints it twice and sets window.__shotReady for a screenshot. ?demo=1 plays
 // the match with the autopilot driving your player (with ?ff=N to fast-forward it), for testing.
-import { BEST_KEY, PITCH, PITCH_CENTRE, STEP } from './config.js';
+import { BEST_KEY, CUP_ROUNDS, PITCH, PITCH_CENTRE, STEP, TEAMS, VENUES } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_FULLTIME, EVENT_GOAL, EVENT_KICKOFF, EVENT_PASS, EVENT_POST, EVENT_SAVE, EVENT_SHOT } from './world.js';
 import { createAutopilot } from './ai.js';
@@ -74,6 +74,26 @@ function runGame() {
   let last = performance.now();
   let clickMoveTarget = null;
   let lastPitchClick = null;
+  // The cup run, when the mode is the cup: which round we are in. A run starts at the
+  // quarter-final, each win moves it on, a draw replays the tie, a loss ends it.
+  let cupRound = -1;
+
+  /** The rival for a cup round: the other clubs in turn, never your own. */
+  function cupRival(round) {
+    const others = TEAMS.map((_, index) => index).filter((index) => index !== world.state.teams[0]);
+    return others[round % others.length];
+  }
+
+  /** Set the fixture for the current mode before a match starts. */
+  function applyFixture() {
+    if (world.state.mode === 'cup') {
+      if (cupRound < 0) cupRound = 0;
+      world.setTeams(world.state.teams[0], cupRival(cupRound));
+      world.state.cupInfo = { round: cupRound, result: null };
+    } else {
+      world.state.cupInfo = null;
+    }
+  }
 
   // Screen readers (and anyone watching the page's text) hear the screen changes and each goal.
   function announce(message) {
@@ -83,27 +103,41 @@ function runGame() {
   function startGame() {
     audio.resume();
     audio.click();
+    applyFixture();
     world.reset();
     clickMoveTarget = null;
     lastPitchClick = null;
     accumulator = 0;
     screen = SCREEN_PLAY;
-    announce('Playing. Ember FC against Tide FC, two minutes.');
+    const home = TEAMS[world.state.teams[0]].name;
+    const away = TEAMS[world.state.teams[1]].name;
+    const what = world.state.mode === 'cup' ? `Sunset Cup ${CUP_ROUNDS[cupRound].toLowerCase()}. ` : '';
+    announce(`Playing. ${what}${home} against ${away}, two minutes.`);
   }
 
   function toMenu() {
     audio.click();
+    cupRound = -1;
+    world.state.cupInfo = null;
     world.reset();
     screen = SCREEN_TITLE;
-    announce('Sunset Strikers. Pick a difficulty and kick off.');
+    announce('Sunset Strikers. Pick your club, mode and difficulty, then kick off.');
   }
 
   function endGame() {
     screen = SCREEN_OVER;
-    const result = `Last result: Ember FC ${world.state.score[0]} — ${world.state.score[1]} Tide FC`;
+    const home = TEAMS[world.state.teams[0]].name;
+    const away = TEAMS[world.state.teams[1]].name;
+    const result = `Last result: ${home} ${world.state.score[0]} — ${world.state.score[1]} ${away}`;
     best = result;
     saveBest(result);
-    announce(`Full time. Ember FC ${world.state.score[0]}, Tide FC ${world.state.score[1]}.`);
+    if (world.state.mode === 'cup' && cupRound >= 0) {
+      const won = world.state.score[0] > world.state.score[1];
+      const drawn = world.state.score[0] === world.state.score[1];
+      const outcome = won ? (cupRound >= 2 ? 'champion' : 'advance') : drawn ? 'replay' : 'eliminated';
+      world.state.cupInfo = { round: cupRound, result: outcome };
+    }
+    announce(`Full time. ${home} ${world.state.score[0]}, ${away} ${world.state.score[1]}.`);
   }
 
   function handleEvents(events) {
@@ -114,7 +148,7 @@ function runGame() {
     if (events & EVENT_GOAL) {
       audio.cheer();
       audio.whistle(1);
-      announce(`Goal! Ember FC ${world.state.score[0]}, Tide FC ${world.state.score[1]}.`);
+      announce(`Goal! ${TEAMS[world.state.teams[0]].name} ${world.state.score[0]}, ${TEAMS[world.state.teams[1]].name} ${world.state.score[1]}.`);
     }
     if (events & EVENT_KICKOFF) audio.whistle(1);
     if (events & EVENT_FULLTIME) {
@@ -176,7 +210,36 @@ function runGame() {
         if (hit.id.startsWith('difficulty:')) {
           world.setDifficulty(hit.id.split(':')[1]);
           audio.click();
-        } else if (hit.id === 'start' || hit.id === 'again') startGame();
+        } else if (hit.id.startsWith('team:')) {
+          const pick = Number.parseInt(hit.id.split(':')[1], 10);
+          world.setTeams(pick, world.state.teams[1] === pick ? (pick + 1) % TEAMS.length : world.state.teams[1]);
+          cupRound = -1;
+          audio.click();
+        } else if (hit.id === 'rival') {
+          let next = world.state.teams[1];
+          do { next = (next + 1) % TEAMS.length; } while (next === world.state.teams[0]);
+          world.setTeams(world.state.teams[0], next);
+          audio.click();
+        } else if (hit.id === 'mode') {
+          world.state.mode = world.state.mode === 'cup' ? 'match' : 'cup';
+          cupRound = -1;
+          world.state.cupInfo = null;
+          audio.click();
+        } else if (hit.id === 'venue') {
+          const order = VENUES;
+          world.state.venue = order[(order.indexOf(world.state.venue) + 1) % order.length];
+          audio.click();
+        } else if (hit.id === 'start') startGame();
+        else if (hit.id === 'again') {
+          // In the cup, the big button carries the run: on to the next round after a
+          // win, the same tie again after a draw, a fresh run after the dream ends.
+          const cup = world.state.cupInfo;
+          if (world.state.mode === 'cup' && cup) {
+            if (cup.result === 'advance') cupRound += 1;
+            else if (cup.result === 'champion' || cup.result === 'eliminated') cupRound = -1;
+          }
+          startGame();
+        }
         else if (hit.id === 'pause') {
           if (screen === SCREEN_PLAY) {
             screen = SCREEN_PAUSED;

@@ -2,7 +2,7 @@
 // a fresh world, steered by the autopilot, so the frame is what a real match looks like and the
 // same seed always gives the same frame. The start scene shows the title over a formed-up pitch;
 // play stops mid-match with the ball live; end plays a whole match to the full-time whistle.
-import { STEP } from './config.js';
+import { STEP, TEAMS } from './config.js';
 import { createAutopilot } from './ai.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
@@ -44,7 +44,7 @@ export function stageShot(name, world) {
   }
   const over = world.state.phase === 'over';
   const best = over
-    ? `Last result: Ember FC ${world.state.score[0]} — ${world.state.score[1]} Tide FC`
+    ? `Last result: ${TEAMS[world.state.teams[0]].name} ${world.state.score[0]} — ${world.state.score[1]} ${TEAMS[world.state.teams[1]].name}`
     : '';
   return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best };
 }
