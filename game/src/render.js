@@ -255,12 +255,14 @@ export function createRenderer(canvas) {
   }
 
   /** Flags over the main stand in the two clubs' colours, waving on the match clock —
-   *  drawn per frame (not baked) so they always match the teams actually playing. */
+   *  drawn per frame (not baked) so they always match the teams actually playing.
+   *  They stand clear of the scoreboard pill (x 330–950), three to each side of it. */
   function drawFlags(state) {
     const kits = [kitFor(state, 0), kitFor(state, 1)];
+    const flagX = [64, 154, 244, 1036, 1126, 1192];
     for (let index = 0; index < 6; index += 1) {
       const kit = kits[index % 2];
-      const x = 190 + index * 180;
+      const x = flagX[index];
       const wave = Math.sin(state.elapsed * 3.2 + index * 1.3) * 2.4;
       context.strokeStyle = 'rgba(230,230,230,0.75)';
       context.lineWidth = 2;
@@ -361,16 +363,45 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** The crowd's goal wave: while crowdWave is up, every other spectator bounces in
+   *  their seat, brighter than the shaded stands behind them, so a goal visibly lifts
+   *  the whole ground. Drawn per frame over the baked stands. */
+  function drawCrowdWave(state) {
+    if (state.crowdWave <= 0) return;
+    const wave = state.crowdWave;
+    for (let index = 0; index < crowd.length; index += 2) {
+      const person = crowd[index];
+      const jump = Math.abs(Math.sin(state.elapsed * 9 + person.x * 0.05 + person.y * 0.03)) * 7 * wave;
+      context.globalAlpha = 0.55 + 0.45 * wave;
+      context.fillStyle = person.color;
+      context.beginPath();
+      context.arc(person.x, person.y - jump, person.r + 0.7, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }
+
   function drawBall(state) {
     const ball = state.ball;
     const lift = ball.z * 26;
-    // Trail, oldest faintest.
+    // A driven ball throws a warm halo: the faster it travels, the harder it glows.
+    const ballSpeed = Math.hypot(ball.vx, ball.vy);
+    if (ball.owner < 0 && ballSpeed > 480) {
+      const glow = context.createRadialGradient(ball.x, ball.y - lift, 2, ball.x, ball.y - lift, 34);
+      glow.addColorStop(0, 'rgba(255,220,120,0.34)');
+      glow.addColorStop(1, 'rgba(255,220,120,0)');
+      context.fillStyle = glow;
+      context.beginPath();
+      context.arc(ball.x, ball.y - lift, 34, 0, Math.PI * 2);
+      context.fill();
+    }
+    // Trail, oldest faintest — longer and brighter than before, so a shot reads.
     for (let index = ball.trail.length - 1; index >= 1; index -= 1) {
       const point = ball.trail[index];
-      const alpha = 0.16 * (1 - index / ball.trail.length);
+      const alpha = 0.22 * (1 - index / ball.trail.length);
       context.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
       context.beginPath();
-      context.arc(point.x, point.y - lift * (index / ball.trail.length), BALL.radius * 0.7, 0, Math.PI * 2);
+      context.arc(point.x, point.y - lift * (index / ball.trail.length), BALL.radius * 0.8, 0, Math.PI * 2);
       context.fill();
     }
     // Shadow stays on the grass and shrinks and fades as the ball rises above it.
@@ -416,10 +447,11 @@ export function createRenderer(canvas) {
     const by = player.y - bob * 0.5;
     const lean = Math.min(2.2, speedNow * 0.008);
     const bx = player.x + player.faceX * lean;
-    // Shadow.
+    // Shadow — offset a touch toward the setting sun's long light, so it reads as a
+    // cast shadow rather than a blob glued under the boots.
     context.fillStyle = 'rgba(0,0,0,0.35)';
     context.beginPath();
-    context.ellipse(player.x + 2, player.y + 7, PLAYER.radius * 0.95 * (1 - bob * 0.02), PLAYER.radius * 0.5, 0, 0, Math.PI * 2);
+    context.ellipse(player.x + 3, player.y + 7, PLAYER.radius * 0.95 * (1 - bob * 0.02), PLAYER.radius * 0.5, 0, 0, Math.PI * 2);
     context.fill();
     // Running legs: two feet swinging across the facing direction, wider at pace.
     if (moving) {
@@ -531,19 +563,24 @@ export function createRenderer(canvas) {
       context.fillRect(barX, barY, barW, 5);
       context.fillStyle = player.stamina > 30 ? '#7dff9e' : '#ff5a4e';
       context.fillRect(barX, barY, barW * (player.stamina / PLAYER.staminaMax), 5);
-      // Shot power while charging.
+      // Shot power while charging: a segmented bar with a live percentage, so the
+      // release power is readable at a glance, not a guess.
       if (state.charge > 0) {
         const powerW = 52;
         context.fillStyle = 'rgba(0,0,0,0.6)';
         context.fillRect(player.x - powerW / 2, barY + 9, powerW, 7);
         context.fillStyle = state.charge > 0.66 ? '#ff5a4e' : PALETTE.accent;
         context.fillRect(player.x - powerW / 2, barY + 9, powerW * state.charge, 7);
-        text('POWER', player.x, barY + 28, 10, PALETTE.accent, 'center', '700');
+        context.fillStyle = 'rgba(255,255,255,0.75)';
+        context.fillRect(player.x - powerW / 6, barY + 9, 1, 7);
+        context.fillRect(player.x + powerW / 6, barY + 9, 1, 7);
+        text(`POWER ${Math.round(state.charge * 100)}%`, player.x, barY + 28, 10, state.charge > 0.66 ? '#ff5a4e' : PALETTE.accent, 'center', '700');
       }
     }
   }
 
-  /** In-play guides: a dashed ring under your pass's target while the ball travels, and —
+  /** In-play guides: a dashed ring under your pass's target while the ball travels, a
+   *  pulsing ring on the team-mate a pass would find while you hold the ball, and —
    *  while a shot charges — a dashed aim line toward the goal with a power ring swelling
    *  around the ball, so the shot you release is the shot you meant. */
   function drawGuides(state, screen) {
@@ -561,7 +598,51 @@ export function createRenderer(canvas) {
         context.setLineDash([]);
       }
     }
+    // The pass is coming to you: the best receiver for a forward pass gets a pulsing
+    // gold ring and a marker, so the X key never feels like a blind guess.
     const owner = ball.owner >= 0 ? state.players[ball.owner] : null;
+    if (owner && ball.owner === state.controlledIndex && owner.team === 0 && state.charge <= 0.02) {
+      const goalX = PITCH.x + PITCH.width;
+      let best = -1;
+      let bestScore = -Infinity;
+      for (let index = 0; index < state.players.length; index += 1) {
+        const mate = state.players[index];
+        if (mate.team !== 0 || index === ball.owner) continue;
+        const dx = mate.x - owner.x;
+        const dy = mate.y - owner.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const aimX = goalX - owner.x;
+        const aimY = PITCH_CENTRE.y - owner.y;
+        const aimLength = Math.hypot(aimX, aimY) || 1;
+        const alignment = (dx * aimX + dy * aimY) / (length * aimLength);
+        let nearestFoe = Infinity;
+        for (const foe of state.players) {
+          if (foe.team === 0) continue;
+          nearestFoe = Math.min(nearestFoe, Math.hypot(mate.x - foe.x, mate.y - foe.y));
+        }
+        const score = alignment * 2 + Math.min(nearestFoe, 260) / 260 - length / 1400;
+        if (score > bestScore) {
+          bestScore = score;
+          best = index;
+        }
+      }
+      if (best >= 0) {
+        const mate = state.players[best];
+        const pulse = 1 + Math.sin(state.elapsed * 6) * 0.12;
+        context.strokeStyle = 'rgba(255,201,60,0.8)';
+        context.lineWidth = 2;
+        context.beginPath();
+        context.arc(mate.x, mate.y, (PLAYER.radius + 7) * pulse, 0, Math.PI * 2);
+        context.stroke();
+        context.fillStyle = PALETTE.accent;
+        context.beginPath();
+        context.moveTo(mate.x, mate.y - PLAYER.radius - 12);
+        context.lineTo(mate.x - 5, mate.y - PLAYER.radius - 21);
+        context.lineTo(mate.x + 5, mate.y - PLAYER.radius - 21);
+        context.closePath();
+        context.fill();
+      }
+    }
     if (state.charge > 0.02 && owner && ball.owner === state.controlledIndex && owner.team === 0) {
       const goalX = PITCH.x + PITCH.width;
       const targetY = PITCH_CENTRE.y + (state.aimOffsetY || 0);
@@ -582,7 +663,7 @@ export function createRenderer(canvas) {
       context.strokeStyle = state.charge > 0.66 ? 'rgba(255,90,78,0.95)' : 'rgba(255,201,60,0.9)';
       context.lineWidth = 2.5;
       context.beginPath();
-      context.arc(endX, endY, 8 + state.charge * 5, 0, Math.PI * 2);
+      context.arc(endX, endY, 8 + state.charge * 5 + Math.sin(state.elapsed * 10) * 1.5, 0, Math.PI * 2);
       context.stroke();
       context.beginPath();
       context.arc(ball.x, ball.y, BALL.radius + 5 + state.charge * 6, 0, Math.PI * 2);
@@ -893,7 +974,7 @@ export function createRenderer(canvas) {
     // A goal leans the camera in a touch while the banner is up: the same world
     // transform, scaled about the pitch centre. Only during the goal phase, when
     // nobody is clicking, so hit-testing never sees it.
-    const zoom = screen === SCREEN_PLAY && state.goalBanner > 0 ? 1 + 0.05 * Math.min(1, state.goalBanner / 2.2) : 1;
+    const zoom = screen === SCREEN_PLAY && state.goalBanner > 0 ? 1 + 0.08 * Math.min(1, state.goalBanner / 2.6) : 1;
     context.setTransform(
       view.scale * zoom, 0, 0, view.scale * zoom,
       view.x + view.scale * FIELD.width / 2 * (1 - zoom) + shakeX * view.scale,
@@ -906,15 +987,25 @@ export function createRenderer(canvas) {
       bakeGrassTexture(context);
     }
     drawFlags(state);
+    drawCrowdWave(state);
     // The player you control is drawn last, on top of any marker standing on them.
     for (const player of state.players) if (!player.controlled) drawPlayer(player, state);
     for (const player of state.players) if (player.controlled) drawPlayer(player, state);
     drawBall(state);
     drawGuides(state, screen);
     drawConfetti(state);
+    // A goal washes the pitch in warm gold light while the banner is up, on top of
+    // the confetti — the whole ground glows for a beat.
+    if (state.goalBanner > 0) {
+      const glow = context.createRadialGradient(PITCH_CENTRE.x, PITCH_CENTRE.y, 60, PITCH_CENTRE.x, PITCH_CENTRE.y, 720);
+      glow.addColorStop(0, `rgba(255,201,60,${(0.14 * Math.min(1, state.goalBanner / 2.6)).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(255,201,60,0)');
+      context.fillStyle = glow;
+      context.fillRect(0, 0, FIELD.width, FIELD.height);
+    }
     // The first instant of a goal flashes white, like every camera in the ground fired.
-    if (state.goalBanner > 2.25) {
-      context.fillStyle = `rgba(255,255,255,${((state.goalBanner - 2.25) * 0.5).toFixed(3)})`;
+    if (state.goalBanner > 2.0) {
+      context.fillStyle = `rgba(255,255,255,${Math.min(0.32, (state.goalBanner - 2.0) * 0.5).toFixed(3)})`;
       context.fillRect(0, 0, FIELD.width, FIELD.height);
     }
     if (state.venue !== 'sunset') drawNight(state);
