@@ -17,7 +17,7 @@ export const MATCH_LENGTH = 120;
 
 export const BALL = {
   radius: 7,
-  /** Pixels a pass travels a second at release; a shot goes faster with charge. */
+    /** Pixels a pass travels a second at release; a shot goes faster with charge. */
   passSpeed: 560,
   /** A pass is paced to its distance: short passes stay gentle, long ones are driven. */
   passMinSpeed: 470,
@@ -27,7 +27,7 @@ export const BALL = {
   /** Free-ball slowdown, per second (exponential). */
   friction: 1.5,
   captureRadius: 22,
-  trailLength: 10,
+  trailLength: 14,
 };
 
 export const PLAYER = {
