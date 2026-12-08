@@ -72,6 +72,7 @@ export function createWorld(random, difficultyKey) {
     shake: 0,
     goalBanner: 0,
     goalTeam: -1,
+    crowdWave: 0,
     outTeam: -1,
     stats: { shots: [0, 0], onTarget: [0, 0], passes: [0, 0], saves: [0, 0], possession: [0, 0] },
     elapsed: 0,
@@ -159,6 +160,7 @@ export function createWorld(random, difficultyKey) {
     state.shake = 0;
     state.goalBanner = 0;
     state.goalTeam = -1;
+    state.crowdWave = 0;
     state.charge = 0;
     state.elapsed = 0;
     state.commentary = { text: '', color: '#ffffff', ttl: 0 };
@@ -300,36 +302,47 @@ export function createWorld(random, difficultyKey) {
     state.phase = 'goal';
     state.phaseTime = 0;
     state.goalTeam = scoringTeam;
-    state.goalBanner = 2.6;
-    state.shake = 19;
+    state.goalBanner = 3.0;
+    state.shake = 24;
+    state.crowdWave = 1;
     state.charge = 0;
     ball.owner = -1;
     ball.passTarget = -1;
     const name = teamShort(scoringTeam);
     // The same goal is a bigger story late on: an equaliser, or a winner with the clock
-    // almost gone, gets the commentary it deserves.
+    // almost gone, gets the commentary it deserves. First blood and a two-goal cushion
+    // get their own lines too, and a quarter of ordinary goals pick out the corner.
     const other = scoringTeam === TEAM_HOME ? TEAM_AWAY : TEAM_HOME;
+    const lead = state.score[scoringTeam] - state.score[other];
     if (state.score[scoringTeam] === state.score[other]) {
       setCommentary(`LEVEL! ${name} find the equaliser!`, '#ffc93c', 2.6);
-    } else if (state.clock < 30 && state.score[scoringTeam] === state.score[other] + 1) {
+    } else if (state.clock < 30 && lead === 1) {
       setCommentary(`LATE DRAMA! ${name} strike at the death!`, '#ff5a4e', 2.6);
+    } else if (state.score[scoringTeam] === 1 && state.score[other] === 0) {
+      setCommentary(`BREAKTHROUGH! ${name} open the scoring!`, '#ffc93c', 2.6);
+    } else if (lead >= 3) {
+      setCommentary(`${name} are running away with it!`, '#ffc93c', 2.6);
+    } else if (lead === 2) {
+      setCommentary(`${name} double their lead!`, '#ffc93c', 2.6);
+    } else if (random() < 0.3) {
+      setCommentary(`TOP BINS! ${name} pick out the corner!`, '#ffc93c', 2.6);
     } else {
       setCommentary(`GOAL! ${name} find the net!`, '#ffc93c', 2.6);
     }
-    // Confetti bursts from above the goal that was just scored in — two waves, the second
-    // wider and slower, so the celebration hangs in the air a little longer.
+    // Confetti bursts from above the goal that was just scored in — three waves, each
+    // wider and slower than the last, so the celebration hangs in the air longer.
     const gx = goalLineX(scoringTeam);
     state.confetti = [];
-    for (let index = 0; index < 150; index += 1) {
-      const secondWave = index >= 90;
+    for (let index = 0; index < 230; index += 1) {
+      const wave = index >= 160 ? 2 : index >= 90 ? 1 : 0;
       state.confetti.push({
-        x: gx + (random() - 0.5) * (secondWave ? 560 : 320),
-        y: PITCH.y + random() * (secondWave ? 200 : 120),
+        x: gx + (random() - 0.5) * (wave === 2 ? 720 : wave === 1 ? 560 : 320),
+        y: PITCH.y + random() * (wave === 2 ? 260 : wave === 1 ? 200 : 120),
         vx: (random() - 0.5) * 160,
         vy: 40 + random() * 160,
         color: CONFETTI_COLORS[Math.floor(random() * CONFETTI_COLORS.length)],
         size: 4 + random() * 5,
-        life: (secondWave ? 2.1 : 1.6) + random() * 1.2,
+        life: (wave === 2 ? 2.6 : wave === 1 ? 2.1 : 1.6) + random() * 1.2,
         spin: (random() - 0.5) * 9,
         angle: random() * Math.PI * 2,
       });
@@ -414,8 +427,12 @@ export function createWorld(random, difficultyKey) {
     ball.vy = (dy / length) * speed;
     // AI passes are imperfect, the opponents' much more so on Amateur: rotate the ball's
     // line by a seeded error. The player you control passes exactly where you aimed.
+    // A through ball played into space ahead of a runner is weighted, not sprayed: the
+    // error is halved when the pass travels clearly up the pitch.
     if (fromIndex !== state.controlledIndex) {
-      const error = (from.team === TEAM_AWAY ? 0.10 * difficulty.err : 0.035) * (random() - 0.5) * 2;
+      const forward = (receiver.x - from.x) * attackDirection(from) > 120;
+      const errScale = forward ? 0.55 : 1;
+      const error = (from.team === TEAM_AWAY ? 0.10 * difficulty.err : 0.035) * (random() - 0.5) * 2 * errScale;
       const cos = Math.cos(error);
       const sin = Math.sin(error);
       const vx = ball.vx * cos - ball.vy * sin;
@@ -463,24 +480,35 @@ export function createWorld(random, difficultyKey) {
       }
       const pressed = nearestFoeDistance < 34;
       // Shoot when close and roughly in front of goal; a central run gets a longer range.
+      // Far shots are a waste of a good move, so the trigger is much keener close in and
+      // lazy from distance — and the shot goes for a corner, not at the keeper. The far
+      // corner (away from where the keeper stands) is the pick most of the time.
       const central = Math.abs(ball.y - PITCH_CENTRE.y) < 120;
-      const range = central ? PLAYER.shootRange + 40 : PLAYER.shootRange;
+      const range = central ? PLAYER.shootRange + 25 : PLAYER.shootRange;
       if (distGoal < range && Math.abs(ball.y - PITCH_CENTRE.y) < 240) {
-        const chance = (team === TEAM_AWAY ? 1.4 : 0.9) * difficulty.shoot * dt;
+        const closeFactor = distGoal < 190 ? 1.5 : distGoal < 280 ? 1.0 : 0.45;
+        const chance = (team === TEAM_AWAY ? 1.4 : 1.05) * difficulty.shoot * dt * closeFactor;
         if (random() < chance) {
-          const error = (random() - 0.5) * (team === TEAM_AWAY ? 130 / difficulty.shoot : 90);
+          const keeper = players[team === TEAM_HOME ? 5 : 0];
+          const farY = keeper.y >= PITCH_CENTRE.y
+            ? PITCH_CENTRE.y - GOAL_MOUTH / 2 + 16 : PITCH_CENTRE.y + GOAL_MOUTH / 2 - 16;
+          const nearY = PITCH_CENTRE.y + (keeper.y >= PITCH_CENTRE.y ? GOAL_MOUTH / 2 - 16 : -(GOAL_MOUTH / 2 - 16));
+          const cornerY = random() < 0.78 ? farY : nearY;
+          const error = (random() - 0.5) * (team === TEAM_AWAY ? 84 / difficulty.shoot : 46);
           const power = 0.55 + random() * 0.4;
-          return { action: 'shoot', power, ax: goalX - ball.x, ay: PITCH_CENTRE.y + error - ball.y };
+          return { action: 'shoot', power, ax: goalX - ball.x, ay: cornerY + error - ball.y };
         }
       }
-      if (pressed && random() < 6 * dt) {
+      if (pressed && random() < 5 * dt) {
         const mate = chooseReceiver(index, goalX, PITCH_CENTRE.y + (random() - 0.5) * 200);
         if (mate >= 0) return { action: 'pass', tx: players[mate].x, ty: players[mate].y };
       }
       // Unpressed and out of range, a carrier still moves the ball on when a team-mate is
       // clearly ahead of him in space — pass-and-move instead of one man dribbling the
-      // whole pitch, which keeps attacks varied and the passing numbers honest.
-      if (!pressed && distGoal > range && random() < 1.5 * dt) {
+      // whole pitch, which keeps attacks varied and the passing numbers honest. Your own
+      // team-mates move it on readier than the opposition, so the home side plays the
+      // passing game the full-time panel shows instead of one man dribbling every attack.
+      if (!pressed && distGoal > range && random() < (team === TEAM_HOME ? 1.9 : 1.25) * dt) {
         const mate = chooseReceiver(index, goalX, PITCH_CENTRE.y);
         if (mate >= 0 && (players[mate].x - ball.x) * attackDirection(player) > 70) {
           return { action: 'pass', tx: players[mate].x, ty: players[mate].y };
@@ -523,6 +551,8 @@ export function createWorld(random, difficultyKey) {
         const progress = team === TEAM_HOME
           ? (ball.x - PITCH.x) / PITCH.width
           : 1 - (ball.x - PITCH.x) / PITCH.width;
+        const carrier = ball.owner >= 0 ? players[ball.owner] : null;
+        const ballWide = Math.abs(ball.y - PITCH_CENTRE.y) > 130;
         if (player.role === 'FW') {
           anchorX += dir * (40 + progress * 115);
           anchorY += (player.anchorY - 0.5) * PITCH.height * 0.3;
@@ -531,8 +561,21 @@ export function createWorld(random, difficultyKey) {
           if (progress > 0.45 && distance(player.x, player.y, ball.x, ball.y) > distance(otherForward.x, otherForward.y, ball.x, ball.y)) {
             anchorX += dir * 75;
           }
+          // Cutback: the carrier has taken it to the byline, so the spare forward drifts
+          // to the penalty spot for the pull-back instead of queuing at the far post.
+          if (progress > 0.72 && ballWide && carrier && carrier !== player) {
+            anchorX = goalLineX(team) - dir * 108;
+            anchorY = PITCH_CENTRE.y + (player.anchorY - 0.5) * 70;
+          }
         } else if (player.role === 'DF') {
           anchorX += dir * progress * 45;
+          // Overlap: the carrier is a forward hugging the touchline on my side, so I
+          // run past him on the outside and give him the one-two down the flank.
+          if (progress > 0.35 && ballWide && carrier && carrier.role === 'FW'
+            && Math.sign(ball.y - PITCH_CENTRE.y) === Math.sign(player.anchorY - 0.5)) {
+            anchorX += dir * 70;
+            anchorY += Math.sign(ball.y - PITCH_CENTRE.y) * 55;
+          }
         }
         // Don't queue on a team-mate's spot: slide sideways off anyone close to my target.
         for (const mate of players) {
@@ -600,9 +643,11 @@ export function createWorld(random, difficultyKey) {
     const ballDistance = distance(player.x, player.y, ball.x, ball.y);
     // Positioning judgement: with the ball far away the keeper steps off the line and
     // tracks it more boldly; with the ball close he retreats to the line and stays set.
-    const advance = clamp((ballDistance - 260) / 900, 0, 1) * 22;
+    // A touch further off the line than before, so a keeper is set to claim a cross
+    // instead of watching it sail over him — but still line-bound when it is close.
+    const advance = clamp((ballDistance - 260) / 900, 0, 1) * 26;
     const lineX = gx + (team === TEAM_HOME ? 30 + advance : -(30 + advance));
-    const track = 0.3 + clamp((ballDistance - 200) / 700, 0, 1) * 0.18;
+    const track = 0.34 + clamp((ballDistance - 200) / 700, 0, 1) * 0.2;
     const ballComing = ball.owner < 0 && ball.vx !== 0
       && ((team === TEAM_HOME && ball.vx < -80) || (team === TEAM_AWAY && ball.vx > 80));
     if (ballComing) {
@@ -611,13 +656,13 @@ export function createWorld(random, difficultyKey) {
       // the error both scale with the keeper rating: an Amateur keeper commits late and
       // guesses worse, a Legend keeper is already moving as the shot is struck.
       const travel = (gx - ball.x) / ball.vx;
-      const window = team === TEAM_AWAY ? 0.34 + 0.38 * difficulty.keeper : 0.7;
+      const window = team === TEAM_AWAY ? 0.34 + 0.38 * difficulty.keeper : 0.78;
       if (travel > 0 && travel < window) {
         const yAtLine = ball.y + ball.vy * travel;
         if (Math.abs(yAtLine - PITCH_CENTRE.y) < GOAL_MOUTH / 2 + 60) {
           if (!player.diving) {
             player.diving = true;
-            const errorAmp = team === TEAM_AWAY ? 125 - 50 * difficulty.keeper : 55;
+            const errorAmp = team === TEAM_AWAY ? 125 - 50 * difficulty.keeper : 42;
             player.diveError = (random() - 0.5) * errorAmp;
           }
           const keeperFactor = team === TEAM_AWAY ? difficulty.keeper : 1;
@@ -721,7 +766,7 @@ export function createWorld(random, difficultyKey) {
         targetY = ball.y + (PITCH_CENTRE.y - ball.y) * 0.1;
       }
       let score = distance(player.x, player.y, targetX, targetY);
-      if (index === state.controlledIndex) score *= 0.78;
+      if (index === state.controlledIndex) score *= 0.72;
       if (score < bestScore) {
         bestScore = score;
         best = index;
@@ -764,7 +809,7 @@ export function createWorld(random, difficultyKey) {
         state.controlledIndex = next;
         players[next].controlled = true;
       }
-      state.switchTimer = 0.22;
+      state.switchTimer = 0.3;
     }
 
     const controlled = players[state.controlledIndex];
@@ -991,6 +1036,7 @@ export function createWorld(random, difficultyKey) {
     }
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 26);
     if (state.goalBanner > 0) state.goalBanner -= dt;
+    if (state.crowdWave > 0) state.crowdWave = Math.max(0, state.crowdWave - dt * 0.45);
     if (state.commentary.ttl > 0) state.commentary.ttl -= dt;
   }
 
