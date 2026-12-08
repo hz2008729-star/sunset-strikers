@@ -36,11 +36,13 @@ export function createAutopilot(world) {
 
       // Only shoot after building the move a little. Once per spell on the ball, decide
       // whether to slip a pass instead — a roll every frame would pass the ball away.
-      if (inRange && ownedTime > 0.9) {
+      // The pass is the default more than half the time now: a solo dribble to a shot
+      // every spell is what made the full-time panel read 7 passes against 101.
+      if (inRange && ownedTime > 0.7) {
         if (!passDecided) {
           passDecided = true;
           const mate = world.chooseReceiver(state.controlledIndex, goalX, PITCH_CENTRE.y);
-          willPass = mate >= 0 && world.random() < 0.35;
+          willPass = mate >= 0 && world.random() < 0.45;
           if (willPass) {
             control.pass = { tx: state.players[mate].x, ty: state.players[mate].y };
             charging = false;
