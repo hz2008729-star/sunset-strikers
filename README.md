@@ -23,13 +23,18 @@ http://localhost:8080). No network needed, no build step.
 You control the team-mate who should be on the ball (gold ring) — control
 switches to the carrier, the best interceptor, or the man who can get
 goal-side first, and a switch never kills his run. Passes are led into the
-receiver's stride and snap to his feet; shots bend with side-spin and can
+receiver's stride and snap to his feet, through balls into space ahead are
+weighted, not sprayed; shots bend with side-spin and can
 crash off the woodwork. AI team-mates stretch the pitch and make runs in
-behind, opponents press in layers (close the carrier, cut his best passing
+behind, overlap down the flank and drift to the penalty spot for cutbacks;
+shooters pick a corner — usually the far one, away from the keeper — and pull
+the trigger sooner from a good position instead of wasting long shots.
+Opponents press in layers (close the carrier, cut his best passing
 lane, mark the rest), and goalkeepers judge when to come off their line,
 claim loose balls in the box and dive. A match lasts two minutes; goals
-trigger a celebration with confetti, a camera flash, a slight zoom and
-screen shake, then a fresh kick-off. Full time shows the result, match
+trigger a big celebration — three waves of confetti, a camera flash, a golden
+wash over the pitch, the crowd bouncing in the stands, a harder camera
+push-in and screen shake — then a fresh kick-off. Full time shows the result, match
 stats, and a Play Again button. Three difficulties — Amateur, Pro,
 Legend — that differ in reaction time, pressing numbers, marking
 tightness, passing error and keeper reach, not just pace.
